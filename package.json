@@ -1,0 +1,21 @@
+{
+  "name": "@helixa/pact-verifier",
+  "version": "0.1.0",
+  "description": "Helixa Cred verifier for PACT Protocol — gates mandate issuance by agent credibility score",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "license": "Apache-2.0",
+  "keywords": ["helixa", "pact", "erc-8004", "agent", "credibility", "verification"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/helixa-xyz/pact-helixa"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@godman-protocols/pact": ">=0.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
