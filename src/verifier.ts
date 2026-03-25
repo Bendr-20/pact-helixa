@@ -8,12 +8,12 @@
  * This is Chamber 2 of the PACT integration — the Cred Gate.
  */
 
-import type { Mandate, RevocationEntry } from '../pact-sdk/src/types.ts';
-import { verifyMandate as pactVerify } from '../pact-sdk/src/verifier.ts';
-import type { CredVerifyResult, CredResult, HelixaVerifierConfig } from './types.ts';
-import type { CredTier } from './types.ts';
-import { HelixaClient } from './client.ts';
-import { tierMeetsMinimum, TIER_THRESHOLDS } from './tiers.ts';
+import type { Mandate, RevocationEntry } from '../pact-sdk/dist/types.js';
+import { verifyMandate as pactVerify } from '../pact-sdk/dist/verifier.js';
+import type { CredVerifyResult, CredResult, HelixaVerifierConfig } from './types.js';
+import type { CredTier } from './types.js';
+import { HelixaClient } from './client.js';
+import { tierMeetsMinimum, TIER_THRESHOLDS } from './tiers.js';
 
 // ---------------------------------------------------------------------------
 // Extended verify result

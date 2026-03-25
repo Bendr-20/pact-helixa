@@ -1,18 +1,10 @@
-/**
- * @helixa/pact-verifier — Unit tests
- * Tests the cred gating logic without hitting the live API
- */
-
-import { createMandate, signMandate } from '../pact-sdk/src/core.ts';
-import { tierFromScore, compareTiers, tierMeetsMinimum, TIER_ORDER } from '../src/tiers.ts';
-import { HelixaVerifier } from '../src/verifier.ts';
-import { HelixaClient } from '../src/client.ts';
+import { createMandate, signMandate } from '../pact-sdk/dist/core.js';
+import { tierFromScore, compareTiers, tierMeetsMinimum } from '../dist/tiers.js';
+import { HelixaVerifier } from '../dist/verifier.js';
 import assert from 'node:assert';
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 
-// ---------------------------------------------------------------------------
-// Tier utility tests
-// ---------------------------------------------------------------------------
+// --- Tier tests ---
 
 describe('Tier utilities', () => {
   it('tierFromScore maps correctly', () => {
@@ -41,149 +33,103 @@ describe('Tier utilities', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Verifier tests with mocked client
-// ---------------------------------------------------------------------------
+// --- Verifier tests ---
+
+function makeMockVerifier(credMap, opts = {}) {
+  const verifier = new HelixaVerifier({ minScore: 20, ...opts });
+  verifier.client.lookupCred = async (agentId) => credMap[agentId] ?? null;
+  return verifier;
+}
+
+function makeCred(agentId, score, soulBound = false) {
+  return { agentId, score, tier: tierFromScore(score), scoredAt: new Date().toISOString(), soulBound };
+}
+
+const SECRET = 'test-secret-key';
 
 describe('HelixaVerifier', () => {
-  const SECRET = 'test-secret-key';
-
-  function makeMockVerifier(credMap) {
-    const verifier = new HelixaVerifier({ minScore: 20 });
-    // Override the client's lookupCred
-    verifier['client'].lookupCred = async (agentId) => {
-      return credMap[agentId] ?? null;
-    };
-    return verifier;
-  }
-
-  function makeCredResult(agentId, score, soulBound = false) {
-    return {
-      agentId,
-      score,
-      tier: tierFromScore(score),
-      scoredAt: new Date().toISOString(),
-      soulBound,
-    };
-  }
-
   it('passes when both agents meet threshold', async () => {
-    const verifier = makeMockVerifier({
-      'did:test:alice': makeCredResult('did:test:alice', 45),
-      'did:test:bob': makeCredResult('did:test:bob', 60),
+    const v = makeMockVerifier({
+      'did:test:alice': makeCred('did:test:alice', 45),
+      'did:test:bob': makeCred('did:test:bob', 60),
     });
-
-    const mandate = createMandate('did:test:alice', 'did:test:bob', {
-      description: 'Test mandate',
-      actions: ['read'],
-      resources: ['*'],
-      maxPaymentUsdc: null,
+    const m = createMandate('did:test:alice', 'did:test:bob', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
     });
-    const signed = signMandate(mandate, SECRET);
-    const result = await verifier.verifyMandate(signed, SECRET);
-
-    assert.strictEqual(result.valid, true);
-    if (result.valid) {
-      assert.strictEqual(result.grantorCred.tier, 'QUALIFIED');
-      assert.strictEqual(result.granteeCred.tier, 'PRIME');
-    }
+    const s = signMandate(m, SECRET);
+    const r = await v.verifyMandate(s, SECRET);
+    assert.strictEqual(r.valid, true);
+    assert.strictEqual(r.grantorCred.tier, 'QUALIFIED');
+    assert.strictEqual(r.granteeCred.tier, 'PRIME');
   });
 
   it('rejects when grantor is JUNK', async () => {
-    const verifier = makeMockVerifier({
-      'did:test:alice': makeCredResult('did:test:alice', 5),
-      'did:test:bob': makeCredResult('did:test:bob', 60),
+    const v = makeMockVerifier({
+      'did:test:alice': makeCred('did:test:alice', 5),
+      'did:test:bob': makeCred('did:test:bob', 60),
     });
-
-    const mandate = createMandate('did:test:alice', 'did:test:bob', {
-      description: 'Test',
-      actions: ['read'],
-      resources: ['*'],
-      maxPaymentUsdc: null,
+    const m = createMandate('did:test:alice', 'did:test:bob', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
     });
-    const signed = signMandate(mandate, SECRET);
-    const result = await verifier.verifyMandate(signed, SECRET);
-
-    assert.strictEqual(result.valid, false);
-    if (!result.valid) {
-      assert.ok(result.reason.includes('grantor'));
-      assert.ok(result.reason.includes('score_too_low'));
-    }
+    const r = await v.verifyMandate(signMandate(m, SECRET), SECRET);
+    assert.strictEqual(r.valid, false);
+    assert.ok(r.reason.includes('grantor'));
+    assert.ok(r.reason.includes('score_too_low'));
   });
 
-  it('rejects when grantee is not found', async () => {
-    const verifier = makeMockVerifier({
-      'did:test:alice': makeCredResult('did:test:alice', 50),
+  it('rejects when grantee not found', async () => {
+    const v = makeMockVerifier({ 'did:test:alice': makeCred('did:test:alice', 50) });
+    const m = createMandate('did:test:alice', 'did:test:unknown', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
     });
-
-    const mandate = createMandate('did:test:alice', 'did:test:unknown', {
-      description: 'Test',
-      actions: ['read'],
-      resources: ['*'],
-      maxPaymentUsdc: null,
-    });
-    const signed = signMandate(mandate, SECRET);
-    const result = await verifier.verifyMandate(signed, SECRET);
-
-    assert.strictEqual(result.valid, false);
-    if (!result.valid) {
-      assert.ok(result.reason.includes('grantee:not_found'));
-    }
+    const r = await v.verifyMandate(signMandate(m, SECRET), SECRET);
+    assert.strictEqual(r.valid, false);
+    assert.ok(r.reason.includes('grantee:not_found'));
   });
 
-  it('rejects invalid PACT signature before checking cred', async () => {
-    const verifier = makeMockVerifier({
-      'did:test:alice': makeCredResult('did:test:alice', 80),
-      'did:test:bob': makeCredResult('did:test:bob', 80),
+  it('rejects invalid PACT signature before cred check', async () => {
+    const v = makeMockVerifier({
+      'did:test:alice': makeCred('did:test:alice', 80),
+      'did:test:bob': makeCred('did:test:bob', 80),
     });
-
-    const mandate = createMandate('did:test:alice', 'did:test:bob', {
-      description: 'Test',
-      actions: ['read'],
-      resources: ['*'],
-      maxPaymentUsdc: null,
+    const m = createMandate('did:test:alice', 'did:test:bob', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
     });
-    const signed = signMandate(mandate, SECRET);
-    const result = await verifier.verifyMandate(signed, 'wrong-secret');
-
-    assert.strictEqual(result.valid, false);
-    if (!result.valid) {
-      assert.ok(result.reason.includes('pact:invalid_signature'));
-    }
+    const r = await v.verifyMandate(signMandate(m, SECRET), 'wrong-secret');
+    assert.strictEqual(r.valid, false);
+    assert.ok(r.reason.includes('pact:invalid_signature'));
   });
 
   it('enforces soulbound requirement', async () => {
-    const verifier = new HelixaVerifier({ minScore: 20, requireSoulBound: true });
-    verifier['client'].lookupCred = async (agentId) => {
-      return makeCredResult(agentId, 80, false); // high score but not soulbound
-    };
-
-    const mandate = createMandate('did:test:alice', 'did:test:bob', {
-      description: 'Test',
-      actions: ['read'],
-      resources: ['*'],
-      maxPaymentUsdc: null,
+    const v = makeMockVerifier({
+      'did:test:alice': makeCred('did:test:alice', 80, false),
+      'did:test:bob': makeCred('did:test:bob', 80, false),
+    }, { requireSoulBound: true });
+    const m = createMandate('did:test:alice', 'did:test:bob', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
     });
-    const signed = signMandate(mandate, SECRET);
-    const result = await verifier.verifyMandate(signed, SECRET);
-
-    assert.strictEqual(result.valid, false);
-    if (!result.valid) {
-      assert.ok(result.reason.includes('not_soulbound'));
-    }
+    const r = await v.verifyMandate(signMandate(m, SECRET), SECRET);
+    assert.strictEqual(r.valid, false);
+    assert.ok(r.reason.includes('not_soulbound'));
   });
 
   it('checkAgent works standalone', async () => {
-    const verifier = makeMockVerifier({
-      'did:test:alice': makeCredResult('did:test:alice', 80, true),
-    });
+    const v = makeMockVerifier({ 'did:test:alice': makeCred('did:test:alice', 80, true) });
+    const r = await v.checkAgent('did:test:alice');
+    assert.strictEqual(r.passed, true);
+    assert.strictEqual(r.cred.tier, 'PREFERRED');
+  });
 
-    const result = await verifier.checkAgent('did:test:alice');
-    assert.strictEqual(result.passed, true);
-    if (result.passed) {
-      assert.strictEqual(result.cred.tier, 'PREFERRED');
-    }
+  it('enforces minTier over minScore', async () => {
+    const v = makeMockVerifier({
+      'did:test:alice': makeCred('did:test:alice', 30), // MARGINAL
+      'did:test:bob': makeCred('did:test:bob', 60),
+    }, { minTier: 'QUALIFIED', minScore: 0 });
+    const m = createMandate('did:test:alice', 'did:test:bob', {
+      description: 'Test', actions: ['read'], resources: ['*'], maxPaymentUsdc: null,
+    });
+    const r = await v.verifyMandate(signMandate(m, SECRET), SECRET);
+    assert.strictEqual(r.valid, false);
+    assert.ok(r.reason.includes('tier_too_low'));
   });
 });
-
-console.log('All tests defined. Run with: node --test test/verifier.test.js');
