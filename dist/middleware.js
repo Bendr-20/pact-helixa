@@ -1,3 +1,7 @@
+/**
+ * @helixa/pact-verifier — Express middleware
+ */
+
 import { HelixaVerifier } from './verifier.js';
 
 export function helixaCredGate(config = {}) {
